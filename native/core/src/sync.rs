@@ -952,7 +952,7 @@ pub fn command(c: &Connection, r: &Value) -> Result<Value> {
             materialize(c)?;
             Ok(json!({"resolved":true,"refresh":true}))
         }
-        "office_dataset" | "office_rebind" => {
+        "office_dataset" | "office_rebind" | "office_dataset_check" => {
             let peer = r["peer"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -977,6 +977,12 @@ pub fn command(c: &Connection, r: &Value) -> Result<Value> {
             }
             let review = (!previous.is_empty() && previous != peer)
                 || (!old_generation.is_empty() && old_generation != generation);
+            // Capture pre-enrollment provenance once; later Office confirmation must not
+            // turn an unknown legacy Chat store into implicitly verified data.
+            let chat_provenance=state(c,"chat_legacy_provenance")?;
+            let prior=if chat_provenance.is_empty(){json!({"datasetId":old,"generation":old_generation,"peer":previous})}else{serde_json::from_str::<Value>(&chat_provenance).map_err(err)?};
+            let chat_verified=prior["datasetId"].as_str()==Some(id)&&prior["generation"].as_str()==Some(generation)&&prior["peer"].as_str()==Some(peer);
+            if r["op"]!="office_dataset_check"&&chat_provenance.is_empty(){set(c,"chat_legacy_provenance",&prior.to_string())?;}
             let pending: i64 = c
                 .query_row(
                     "SELECT count(*) FROM office_entities WHERE dirty=1",
@@ -1004,12 +1010,12 @@ pub fn command(c: &Connection, r: &Value) -> Result<Value> {
                 set(c, "cursor", "0")?;
                 set(c, "peer", peer)?;
             }
-            if !review || r["op"] == "office_rebind" {
+            if (!review && r["op"] != "office_dataset_check") || r["op"] == "office_rebind" {
                 set(c, "dataset_id", id)?;
                 set(c, "dataset_generation", generation)?;
             }
             Ok(
-                json!({"reviewRequired":review,"pending":pending,"previousServer":previous,"identity":identity}),
+                json!({"reviewRequired":review,"pending":pending,"previousServer":previous,"identity":identity,"previousIdentityVerified":chat_verified}),
             )
         }
         "office_checkpoint_capability" => {

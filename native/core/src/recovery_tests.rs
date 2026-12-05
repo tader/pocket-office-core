@@ -117,3 +117,49 @@ fn conflict_resolution_checks_payload_not_just_revision() {
         .any(|v| v["entityId"] == "entity" && v["payload"]["body"]["text"] == "local"));
     std::fs::remove_file(p).unwrap();
 }
+
+#[test]
+fn dataset_check_never_enrolls_and_reports_prior_identity() {
+    let p=path();
+    let identity=json!({"datasetId":"11111111-1111-4111-a111-111111111111","generation":"22222222-2222-4222-a222-222222222222"});
+    call(&p,json!({"op":"office_prepare","peer":"https://old"}));
+    let first=call(&p,json!({"op":"office_dataset_check","peer":"https://old","identity":identity}));
+    assert_eq!(first["previousIdentityVerified"],false);
+    let db=Connection::open(&p).unwrap();
+    assert_eq!(sync::state(&db,"dataset_id").unwrap(),"");
+    drop(db);
+    let mut other=identity.clone();other["datasetId"]=json!("33333333-3333-4333-a333-333333333333");
+    assert!(request(&json!({"db":p,"op":"office_dataset_check","peer":"https://old","identity":other})).is_ok());
+    call(&p,json!({"op":"office_dataset","peer":"https://old","identity":identity}));
+    let verified=call(&p,json!({"op":"office_dataset_check","peer":"https://old","identity":identity}));
+    assert_eq!(verified["previousIdentityVerified"],false);
+    assert!(request(&json!({"db":p,"op":"office_dataset_check","peer":"https://old","identity":other})).is_err());
+    let mut restored=identity.clone();restored["generation"]=json!("44444444-4444-4444-a444-444444444444");
+    let proof=call(&p,json!({"op":"office_dataset_check","peer":"https://old","identity":restored}));
+    assert_eq!(proof["reviewRequired"],true);assert_eq!(proof["previousIdentityVerified"],false);
+    let db=Connection::open(&p).unwrap();assert_eq!(sync::state(&db,"dataset_generation").unwrap(),identity["generation"].as_str().unwrap());drop(db);
+    std::fs::remove_file(p).unwrap();
+}
+
+#[test]
+fn office_setup_cannot_launder_unknown_chat_provenance() {
+ let p=path();let peer="https://same";
+ let identity=json!({"datasetId":"11111111-1111-4111-a111-111111111111","generation":"22222222-2222-4222-a222-222222222222"});
+ call(&p,json!({"op":"office_prepare","peer":peer}));
+ call(&p,json!({"op":"office_rebind","peer":peer,"identity":identity}));
+ assert_eq!(call(&p,json!({"op":"office_dataset_check","peer":peer,"identity":identity}))["previousIdentityVerified"],false);
+ std::fs::remove_file(p).unwrap();
+}
+#[test]
+fn restore_retains_preexisting_chat_generation_even_after_office_confirmation() {
+ let p=path();let peer="https://same";
+ let identity=json!({"datasetId":"11111111-1111-4111-a111-111111111111","generation":"22222222-2222-4222-a222-222222222222"});
+ call(&p,json!({"op":"office_prepare","peer":peer}));
+ let db=Connection::open(&p).unwrap();sync::set(&db,"dataset_id",identity["datasetId"].as_str().unwrap()).unwrap();sync::set(&db,"dataset_generation",identity["generation"].as_str().unwrap()).unwrap();drop(db);
+ assert_eq!(call(&p,json!({"op":"office_dataset_check","peer":peer,"identity":identity}))["previousIdentityVerified"],true);
+ let mut restored=identity.clone();restored["generation"]=json!("44444444-4444-4444-a444-444444444444");
+ call(&p,json!({"op":"office_rebind","peer":peer,"identity":restored}));
+ let proof=call(&p,json!({"op":"office_dataset_check","peer":peer,"identity":restored}));
+ assert_eq!(proof["reviewRequired"],false);assert_eq!(proof["previousIdentityVerified"],false);
+ std::fs::remove_file(p).unwrap();
+}
