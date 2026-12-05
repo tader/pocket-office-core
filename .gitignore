@@ -1,0 +1,34 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+local.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+credentials*.json
+chat-sources.json
+calendar-sources.json
+# Runtime data and generated files
+**/build/
+**/target/
+**/.gradle/
+**/.kotlin/
+**/.cxx/
+**/__pycache__/
+*.pyc
+*.log
+*.sqlite*
+*.db
+*.apk
+*.aab
+.DS_Store
+output/
+data/
+.data/
+backups/
+node_modules/
+.playwright-mcp/
