@@ -1,0 +1,25 @@
+name: CI
+'on':
+  push:
+    branches:
+    - '**'
+  pull_request: null
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Expected release PR commit
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    uses: tader/pocket-office-launcher/.github/workflows/android.yml@9630ee1870d3890d51c5fdbba64118702a5eefcb
+    with:
+      module: bridge
+      automation_ref: 9630ee1870d3890d51c5fdbba64118702a5eefcb
+      ref: ${{ github.sha }}
+      expected_sha: ${{ github.event.inputs.expected_sha || '' }}

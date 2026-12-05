@@ -1,0 +1,73 @@
+name: Release Please
+'on':
+  push:
+    branches:
+    - main
+  workflow_dispatch: null
+permissions:
+  contents: read
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+    - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7
+      id: release
+      with:
+        config-file: release-please-config.json
+        manifest-file: .release-please-manifest.json
+    - name: Dispatch CI for bot-created release PRs
+      if: steps.release.outputs.prs_created == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        RELEASE_PRS: ${{ steps.release.outputs.prs }}
+      run: "python3 - <<'PY'\nimport json,os,re,subprocess\nrepo=os.environ['GH_REPO']\nfor proposed in json.loads(os.environ['RELEASE_PRS']):\n\
+        \    pr=json.loads(subprocess.check_output(['gh','api','repos/'+repo+'/pulls/'+str(proposed['number'])]))\n    if\
+        \ pr['base']['ref']!='main' or pr['head']['repo']['full_name']!=repo or not pr['head']['ref'].startswith('release-please--branches--main')\
+        \ or pr['state']!='open' or not re.fullmatch('[a-f0-9]{40}',pr['head']['sha']):\n        raise SystemExit('Unexpected\
+        \ release PR')\n    subprocess.run(['gh','workflow','run','ci.yml','--repo',repo,'--ref',pr['head']['ref'],'-f','expected_sha='+pr['head']['sha']],check=True)\n\
+        PY"
+    if: github.ref == 'refs/heads/main'
+  deliver:
+    needs: release
+    if: needs.release.outputs.release_created == 'true'
+    uses: tader/pocket-office-launcher/.github/workflows/android.yml@9630ee1870d3890d51c5fdbba64118702a5eefcb
+    with:
+      module: bridge
+      automation_ref: 9630ee1870d3890d51c5fdbba64118702a5eefcb
+      ref: ${{ needs.release.outputs.tag_name }}
+      publish: true
+    permissions:
+      contents: read
+  attach:
+    needs:
+    - release
+    - deliver
+    if: needs.release.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: android-bridge
+        path: dist
+    - name: Attach packages and checksums to the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        RELEASE_TAG: ${{ needs.release.outputs.tag_name }}
+      run: gh release upload "$RELEASE_TAG" dist/* --clobber
